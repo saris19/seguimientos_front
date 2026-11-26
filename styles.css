@@ -247,3 +247,31 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .kpi--warn { border-left-color: var(--warn); }
 .kpi--warn .kpi__icon { background: var(--warn-soft); color: var(--warn); }
 .kpi--warn .kpi__value { color: var(--warn); }
+
+/* Progress and charts */
+.progress { height: 6px; border-radius: 3px; background: var(--surface-3); overflow: hidden; width: 100%; }
+.progress span { display: block; height: 100%; border-radius: inherit; background: var(--accent); transition: width .6s var(--ease); }
+.progress--ok span { background: var(--ok); } .progress--warn span { background: var(--warn); }
+.progress--err span { background: var(--err); } .progress--info span { background: var(--info); }
+.ring { position: relative; display: inline-grid; place-items: center; }
+.ring svg { position: absolute; inset: 0; }
+.ring__track { stroke: var(--surface-3); }
+.ring__value { stroke: var(--accent); transition: stroke-dashoffset .8s var(--ease); }
+.ring--ok .ring__value { stroke: var(--ok); } .ring--warn .ring__value { stroke: var(--warn); }
+.ring--err .ring__value { stroke: var(--err); } .ring--info .ring__value { stroke: var(--info); }
+.ring__center { position: relative; display: flex; flex-direction: column; align-items: center; line-height: 1.1; }
+.ring__center strong { font-size: 24px; font-weight: 800; letter-spacing: -0.03em; }
+.ring__center span { font-size: 11px; color: var(--text-3); text-transform: uppercase; letter-spacing: .06em; font-weight: 600; }
+.donut { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }
+.donut__chart { position: relative; display: grid; place-items: center; flex-shrink: 0; }
+.donut__chart svg { position: absolute; inset: 0; }
+.donut__center { position: relative; text-align: center; display: flex; flex-direction: column; line-height: 1.1; }
+.donut__center strong { font-size: 26px; font-weight: 800; }
+.donut__center span { font-size: 11px; color: var(--text-3); }
+.legend { display: flex; flex-direction: column; gap: 8px; flex: 1; min-width: 140px; font-size: 13px; }
+.legend li { display: grid; grid-template-columns: 10px 1fr auto auto; gap: 8px; align-items: center; }
+.legend strong { font-variant-numeric: tabular-nums; }
+.legend__swatch { width: 10px; height: 10px; border-radius: 3px; }
+.legend--row { margin-top: 16px; }
+.stacked { display: flex; height: 14px; border-radius: 3px; overflow: hidden; gap: 2px; background: var(--surface-3); }
+.stacked span { min-width: 4px; }
