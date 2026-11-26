@@ -153,3 +153,59 @@ function aiPanel(v, history) {
     </div>
   </section>`;
 }
+
+/* ----------------------------------------------------- AI assistant */
+const SUGGESTIONS = ["¿Por qué está bloqueado el proceso?", "¿Qué me falta para avanzar de fase?", "Resume el estado del proceso", "¿Qué riesgos tiene la fase actual?"];
+
+function assistantCard(status) {
+  return `<section class="card assistant">
+    <div class="card__head"><div><h2 class="card__title">${icon("sparkles", 16)} Asistente con IA generativa</h2>
+      <div class="card__sub">Pregunte sobre este proceso: el asistente conoce sus fases, evidencias, validaciones y alertas.</div></div>
+      ${status.enabled ? badge("Activo", "ok", true) : badge("No configurado", "neutral", true)}</div>
+    <div class="card__body">
+      ${status.enabled ? `
+        <div class="chat" id="chat" aria-live="polite"></div>
+        <div class="chat__suggestions">${SUGGESTIONS.map((q) => `<button type="button" class="chip" data-suggest="${esc(q)}">${esc(q)}</button>`).join("")}</div>
+        <form class="chat__form" id="chat-form">
+          <input name="q" placeholder="Escriba su pregunta…" maxlength="2000" autocomplete="off" aria-label="Pregunta para el asistente">
+          <button class="btn btn--primary" type="submit">${icon("chevronRight", 16)}<span class="hide-xs">Preguntar</span></button>
+        </form>`
+      : `<p class="muted small">Para activarlo, configure la variable <code>ANTHROPIC_API_KEY</code> en el archivo <code>.env</code> del proyecto y reinicie el servidor.</p>`}
+    </div></section>`;
+}
+
+function bindAssistant(el, p) {
+  const form = el.querySelector("#chat-form");
+  if (!form) return;
+  const chat = el.querySelector("#chat");
+  const history = [];
+  const bubble = (role, text) => {
+    const div = document.createElement("div");
+    div.className = `chat__msg chat__msg--${role}`;
+    div.textContent = text;
+    chat.appendChild(div);
+    chat.scrollTop = chat.scrollHeight;
+    return div;
+  };
+  const ask = async (question) => {
+    if (!question.trim()) return;
+    bubble("user", question);
+    const thinking = bubble("assistant", "Analizando el proceso…");
+    thinking.classList.add("is-thinking");
+    form.querySelector("button").disabled = true;
+    try {
+      const res = await api(`/api/processes/${p.id}/assistant`, { method: "POST", json: { question, history } });
+      thinking.classList.remove("is-thinking");
+      thinking.textContent = res.answer;
+      history.push({ role: "user", content: question }, { role: "assistant", content: res.answer });
+    } catch (err) {
+      thinking.classList.remove("is-thinking");
+      thinking.classList.add("is-error");
+      thinking.textContent = err.message;
+    } finally {
+      form.querySelector("button").disabled = false;
+    }
+  };
+  form.addEventListener("submit", (e) => { e.preventDefault(); const q = form.q.value; form.q.value = ""; ask(q); });
+  el.querySelectorAll("[data-suggest]").forEach((b) => b.addEventListener("click", () => ask(b.dataset.suggest)));
+}
