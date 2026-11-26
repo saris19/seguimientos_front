@@ -195,3 +195,58 @@ function renderShell() {
     if (!panel.hidden && !e.target.closest(".notif")) { panel.hidden = true; notifBtn.setAttribute("aria-expanded", "false"); }
   });
 }
+
+async function renderNotifPanel() {
+  const panel = document.getElementById("notif-panel");
+  panel.innerHTML = `<div class="notif__head"><strong>Notificaciones</strong></div><div class="notif__loading">Cargando…</div>`;
+  const data = await attempt(() => api("/api/notifications"));
+  if (!data) return;
+  panel.innerHTML = `
+    <div class="notif__head"><strong>Notificaciones</strong>
+      ${data.unread ? `<button class="link-btn" id="notif-read-all">Marcar todas como leídas</button>` : ""}</div>
+    ${data.items.length ? `<ul class="notif__list">${data.items.slice(0, 8).map((n) => `
+      <li class="${n.read ? "" : "is-unread"}"><a href="${esc(n.link || "#/notifications")}" data-id="${n.id}">
+        <span class="dot dot--${n.level}"></span>
+        <span><strong>${esc(n.subject)}</strong><small>${esc(n.body.split("\n")[0])}</small><time>${timeAgo(n.created_at)}</time></span></a></li>`).join("")}</ul>`
+      : emptyState("Sin notificaciones", "Aquí aparecerán las alertas críticas y los cambios de sus procesos.", "", "bell")}
+    <a class="notif__all" href="#/notifications">Ver todas</a>`;
+  panel.querySelectorAll("[data-id]").forEach((a) => a.addEventListener("click", () => {
+    api(`/api/notifications/${a.dataset.id}/read`, { method: "POST" }).then(updateBadges).catch(() => {});
+    panel.hidden = true;
+  }));
+  panel.querySelector("#notif-read-all")?.addEventListener("click", async () => {
+    await attempt(() => api("/api/notifications/read-all", { method: "POST" }));
+    updateBadges();
+    renderNotifPanel();
+  });
+}
+
+function accountDialog() {
+  const { el, close } = openModal({
+    title: "Mi cuenta", size: "sm",
+    body: `<form id="pw-form" class="form-stack" novalidate>
+        <div class="account-card">${avatar(session.user.full_name, "lg")}<div><strong>${esc(session.user.full_name)}</strong>
+          <small class="muted">${esc(session.user.username)} · ${esc(LABELS.role[session.user.role])}</small></div></div>
+        <label class="field"><span>Contraseña actual</span><input type="password" name="current" autocomplete="current-password" required></label>
+        <label class="field"><span>Nueva contraseña <em class="field__hint">mínimo 8 caracteres</em></span><input type="password" name="next" minlength="8" autocomplete="new-password" required></label>
+      </form>`,
+    actions: `<button class="btn" data-close>Cancelar</button><button class="btn btn--primary" id="pw-save">Cambiar contraseña</button>`,
+  });
+  el.querySelector("#pw-save").addEventListener("click", (e) => busy(e.currentTarget, async () => {
+    const f = el.querySelector("#pw-form");
+    if (f.next.value.length < 8) return toast("La nueva contraseña debe tener al menos 8 caracteres.", "err");
+    const ok = await attempt(() => api("/api/auth/password", { method: "POST", json: { current_password: f.current.value, new_password: f.next.value } }));
+    if (ok !== undefined) { toast("Contraseña actualizada.", "ok"); close(); }
+  }));
+}
+
+export async function updateBadges() {
+  try {
+    const [alerts, notifs] = await Promise.all([api("/api/alerts"), api("/api/notifications")]);
+    const critical = alerts.filter((a) => a.level === "critical").length;
+    const a = document.getElementById("nav-alerts");
+    if (a) { a.hidden = critical === 0; a.textContent = critical; }
+    const n = document.getElementById("notif-count");
+    if (n) { n.hidden = notifs.unread === 0; n.textContent = notifs.unread > 9 ? "9+" : notifs.unread; }
+  } catch (_) { /* never block navigation */ }
+}
