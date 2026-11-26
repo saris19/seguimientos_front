@@ -209,3 +209,191 @@ function bindAssistant(el, p) {
   form.addEventListener("submit", (e) => { e.preventDefault(); const q = form.q.value; form.q.value = ""; ask(q); });
   el.querySelectorAll("[data-suggest]").forEach((b) => b.addEventListener("click", () => ask(b.dataset.suggest)));
 }
+
+/* ---------------------------------------------------------------- view */
+export async function viewProcess(el, { parts, params, refresh }) {
+  const p = await api(`/api/processes/${parts[1]}`);
+  const active = p.phases.find((ph) => ph.order === p.current_phase_order);
+  const selectedOrder = Number(params.get("phase")) || active?.order || 1;
+  const phase = p.phases.find((ph) => ph.order === selectedOrder) || active;
+  const phaseOpen = p.status !== "completed" && ["in_progress", "blocked"].includes(phase.status);
+  const editable = phaseOpen && canEdit(p);
+  const operable = phaseOpen && canOperate(p);
+  const errors = phaseOpen ? fieldErrors(phase) : {};
+  const openAlerts = p.alerts.filter((a) => !a.resolved);
+  const [history, aiStatus] = await Promise.all([
+    phase.validations_count ? api(`/api/phases/${phase.id}/validations`) : Promise.resolve([]),
+    api("/api/ai/status"),
+  ]);
+
+  let deadline = "";
+  if (phase.due_date && phaseOpen) {
+    const left = daysBetween(todayIso(), phase.due_date);
+    deadline = left < 0 ? badge(`Vencida hace ${-left} d`, "err", true) : left <= 3 ? badge(`Vence en ${left} d`, "warn", true) : badge(`${left} días restantes`, "neutral");
+  }
+  const totalDays = p.phases.reduce((s, ph) => s + ph.planned_days, 0);
+
+  el.innerHTML = `
+    <div class="breadcrumbs"><a href="#/processes">Procesos</a>${icon("chevronRight", 12)}<span>${esc(p.name)}</span></div>
+    <section class="process-hero card">
+      <div class="process-hero__main">
+        <div class="process-hero__badges">${statusBadge(p.status)}${badge(LABELS.category[p.category], "accent")}${p.is_overdue && p.status !== "completed" ? badge("Fase vencida", "err") : ""}</div>
+        <h1>${esc(p.name)}</h1>
+        ${p.description ? `<p class="muted">${esc(p.description)}</p>` : ""}
+        <dl class="meta-list">
+          <div><dt>Responsable</dt><dd>${esc(p.owner)}</dd></div>
+          ${p.area ? `<div><dt>Área</dt><dd>${esc(p.area)}</dd></div>` : ""}
+          <div><dt>Inicio</dt><dd>${fmtDate(p.start_date)}</dd></div>
+          <div><dt>Duración planeada</dt><dd>${totalDays} días</dd></div>
+          ${p.completed_at ? `<div><dt>Finalizado</dt><dd>${fmtDate(p.completed_at.slice(0, 10))}</dd></div>` : ""}
+        </dl>
+      </div>
+      <div class="process-hero__side">
+        ${ring(p.progress, { tone: p.status === "completed" ? "ok" : "accent", label: "avance", suffix: "%", size: 104 })}
+        <div class="process-hero__actions">
+          <div class="menu-btn">
+            <button class="btn" id="btn-report" aria-haspopup="true" aria-expanded="false">${icon("report", 16)}Reporte${icon("chevronDown", 14)}</button>
+            <div class="menu" id="report-menu" hidden>
+              <button data-report="html">${icon("eye", 15)}Ver reporte imprimible</button>
+              <button data-report="pdf">${icon("download", 15)}Descargar PDF</button>
+              <button data-report="xlsx">${icon("download", 15)}Descargar Excel</button>
+            </div>
+          </div>
+          ${session.is("admin") ? `<button class="icon-btn icon-btn--danger" id="btn-delete" aria-label="Eliminar proceso" title="Eliminar proceso">${icon("trash", 16)}</button>` : ""}
+        </div>
+      </div>
+    </section>
+
+    <ol class="stepper" aria-label="Fases del proceso">
+      ${p.phases.map((ph) => `<li class="stepper__item is-${ph.status} ${ph.order === phase.order ? "is-selected" : ""}">
+        <a href="#/process/${p.id}?phase=${ph.order}" ${ph.order === phase.order ? 'aria-current="step"' : ""}>
+          <span class="stepper__marker">${ph.status === "approved" ? icon("check", 14) : ph.status === "blocked" ? icon("lock", 13) : ph.order}</span>
+          <span class="stepper__text"><strong>${esc(ph.name)}</strong>
+            <small>${esc(LABELS.phaseStatus[ph.status])}${ph.last_score != null ? ` · ${Math.round(ph.last_score)} pts` : ""}</small></span>
+        </a></li>`).join("")}
+    </ol>
+
+    <div class="phase-layout">
+      <form id="phase-form" class="card phase-card" novalidate>
+        <div class="card__head">
+          <div><div class="eyebrow">Fase ${phase.order} de ${p.phases.length}</div><h2 class="card__title card__title--lg">${esc(phase.name)}</h2>
+            <div class="card__sub">${esc(phase.description)}</div></div>
+          <div class="phase-card__status">${statusBadge(phase.status, LABELS.phaseStatus)}${deadline}</div>
+        </div>
+        <div class="phase-timing">
+          <span>${icon("clock", 14)}Plazo: <strong>${phase.planned_days} días</strong></span>
+          <span>Inicio: <strong>${fmtDate(phase.start_date)}</strong></span>
+          <span>Límite: <strong>${fmtDate(phase.due_date)}</strong></span>
+          ${phase.completed_at ? `<span>Cerrada: <strong>${fmtDate(phase.completed_at)}</strong></span>` : ""}
+          <span>Rechazos de la IA: <strong>${phase.rejections}</strong></span>
+        </div>
+        <div class="card__body">
+          ${phase.status === "pending" ? emptyState("Fase pendiente", "Se habilitará cuando la IA apruebe la fase anterior.", "", "lock") : `
+          ${phaseOpen && !editable ? `<div class="notice">${icon("info", 16)}<span>${session.is("reviewer") ? "Como revisor puede validar la fase con la IA y aprobar su avance; las evidencias las registra el responsable." : "Solo el responsable del proceso puede registrar evidencias."}</span></div>` : ""}
+          <div class="form-grid">${phase.requirements.map((r) => requirementInput(r, phase, editable, errors)).join("")}</div>`}
+        </div>
+        ${operable ? `<div class="action-bar">
+          <span class="action-bar__hint" id="dirty-hint" hidden>${icon("edit", 14)}Cambios sin guardar</span>
+          ${editable ? `<button type="button" class="btn" id="btn-save" data-loading="Guardando…">Guardar</button>` : ""}
+          <button type="button" class="btn btn--soft" id="btn-validate" data-loading="Analizando…">${icon("sparkles", 16)}Validar con IA</button>
+          <button type="button" class="btn btn--primary" id="btn-advance" data-loading="Verificando…">${p.phases.length === phase.order ? "Finalizar proceso" : "Avanzar de fase"}${icon("chevronRight", 16)}</button>
+        </div>` : ""}
+      </form>
+      <div class="phase-layout__side">${aiPanel(phase.last_validation, history)}</div>
+    </div>
+
+    ${assistantCard(aiStatus)}
+
+    <section class="card">
+      <div class="card__head"><div><h2 class="card__title">Alertas del proceso</h2><div class="card__sub">${openAlerts.length} abierta(s)</div></div></div>
+      <div class="card__flush">${alertList(openAlerts, { showProcess: false, resolvable: canOperate(p) })}</div>
+    </section>`;
+
+  /* ----- reports */
+  const reportBtn = el.querySelector("#btn-report");
+  const reportMenu = el.querySelector("#report-menu");
+  reportBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    reportMenu.hidden = !reportMenu.hidden;
+    reportBtn.setAttribute("aria-expanded", String(!reportMenu.hidden));
+  });
+  document.addEventListener("click", () => { reportMenu.hidden = true; }, { once: true });
+  reportMenu.querySelectorAll("[data-report]").forEach((b) => b.addEventListener("click", () => attempt(async () => {
+    const kind = b.dataset.report;
+    reportMenu.hidden = true;
+    if (kind === "html") await openHtml(`/api/processes/${p.id}/report.html`);
+    else { await downloadFile(`/api/processes/${p.id}/report.${kind}`, `reporte.${kind}`); toast("Reporte descargado.", "ok"); }
+  })));
+
+  el.querySelector("#btn-delete")?.addEventListener("click", async () => {
+    const ok = await confirmDialog({ title: "Eliminar proceso", message: `Se eliminará «${p.name}» con todas sus fases, validaciones y alertas. Esta acción no se puede deshacer.`, confirmText: "Eliminar" });
+    if (ok && await attempt(() => api(`/api/processes/${p.id}`, { method: "DELETE" })) !== undefined) {
+      toast("Proceso eliminado.", "ok");
+      location.hash = "#/processes";
+    }
+  });
+
+  bindResolveButtons(el, refresh);
+  bindAssistant(el, p);
+  el.querySelectorAll("[data-download]").forEach((b) => b.addEventListener("click", () =>
+    attempt(() => downloadFile(`/api/phases/${phase.id}/documents/${b.dataset.download}`, b.dataset.name))));
+  if (!operable) return;
+
+  /* ----- phase actions */
+  const form = el.querySelector("#phase-form");
+  const dirtyHint = el.querySelector("#dirty-hint");
+  form.addEventListener("input", (e) => {
+    dirtyHint.hidden = false;
+    const counter = e.target.dataset.key && form.querySelector(`[data-counter="${e.target.dataset.key}"]`);
+    if (counter) counter.textContent = `${e.target.value.length}/${counter.textContent.split("/")[1]}`;
+  });
+  const save = () => editable ? api(`/api/phases/${phase.id}/submission`, { method: "PUT", json: { fields: collectFields(form) } }) : Promise.resolve();
+
+  el.querySelector("#btn-save")?.addEventListener("click", (e) => busy(e.currentTarget, async () => {
+    if (await attempt(save) !== undefined) { dirtyHint.hidden = true; toast("Cambios guardados.", "ok"); }
+  }));
+
+  el.querySelector("#btn-validate").addEventListener("click", (e) => busy(e.currentTarget, async () => {
+    const v = await attempt(async () => { await save(); return api(`/api/phases/${phase.id}/validate`, { method: "POST" }); });
+    if (!v) return;
+    toast(v.passed ? `La IA validó la fase (${Math.round(v.score)}/100).` : `La IA encontró ${v.findings.filter((f) => f.severity === "error").length} problema(s) bloqueante(s).`, v.passed ? "ok" : "err");
+    await refresh();
+  }));
+
+  el.querySelector("#btn-advance").addEventListener("click", (e) => busy(e.currentTarget, async () => {
+    const r = await attempt(async () => { await save(); return api(`/api/phases/${phase.id}/advance`, { method: "POST" }); });
+    if (!r) return;
+    if (r.advanced) {
+      toast(r.process.status === "completed" ? "¡Proceso finalizado! Todas las fases fueron validadas." : "Fase aprobada por la IA. La siguiente fase está en curso.", "ok");
+      if (params.get("phase")) location.hash = `#/process/${p.id}`; else await refresh();
+    } else {
+      toast("La IA bloqueó el avance: revise los hallazgos.", "err");
+      await refresh();
+    }
+  }));
+
+  /* ----- documents: file picker and drag & drop */
+  const upload = async (key, file) => {
+    if (!file) return;
+    const zone = form.querySelector(`[data-drop="${key}"]`);
+    zone.classList.add("is-uploading");
+    const ok = await attempt(async () => {
+      await save();
+      const body = new FormData();
+      body.append("key", key);
+      body.append("file", file);
+      return api(`/api/phases/${phase.id}/documents`, { method: "POST", body });
+    });
+    zone.classList.remove("is-uploading");
+    if (ok) { toast(`Documento «${file.name}» adjuntado. La IA analizará su contenido al validar.`, "ok"); await refresh(); }
+  };
+  form.querySelectorAll("[data-doc]").forEach((input) => input.addEventListener("change", () => upload(input.dataset.doc, input.files[0])));
+  if (editable) {
+    form.querySelectorAll("[data-drop]").forEach((zone) => {
+      zone.addEventListener("dragover", (e) => { e.preventDefault(); zone.classList.add("is-over"); });
+      zone.addEventListener("dragleave", () => zone.classList.remove("is-over"));
+      zone.addEventListener("drop", (e) => { e.preventDefault(); zone.classList.remove("is-over"); upload(zone.dataset.drop, e.dataTransfer.files[0]); });
+    });
+  }
+}
+
