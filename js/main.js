@@ -250,3 +250,77 @@ export async function updateBadges() {
     if (n) { n.hidden = notifs.unread === 0; n.textContent = notifs.unread > 9 ? "9+" : notifs.unread; }
   } catch (_) { /* never block navigation */ }
 }
+
+/* ---------------------------------------------------------------- router */
+const ROUTES = {
+  dashboard: { view: viewDashboard, title: "Panel" },
+  processes: { view: viewProcesses, title: "Procesos" },
+  new: { view: viewNewProcess, title: "Nuevo proceso", roles: ["admin", "owner"] },
+  process: { view: viewProcess, title: "Proceso" },
+  alerts: { view: viewAlerts, title: "Alertas" },
+  reports: { view: viewReports, title: "Reportes" },
+  ai: { view: viewAI, title: "Motor de IA" },
+  templates: { view: viewTemplates, title: "Plantillas" },
+  template: { view: viewTemplateEditor, title: "Editor de plantilla" },
+  audit: { view: viewAudit, title: "Bitácora", roles: ["admin", "reviewer"] },
+  users: { view: viewUsers, title: "Usuarios", roles: ["admin"] },
+  notifications: { view: viewNotifications, title: "Notificaciones" },
+};
+
+let renderToken = 0;
+
+export async function router(opts = {}) {
+  const quiet = opts.quiet === true;
+  const [path, query = ""] = location.hash.replace(/^#/, "").split("?");
+  const params = new URLSearchParams(query);
+  const parts = path.split("/").filter(Boolean);
+  const name = parts[0] || "dashboard";
+
+  if (!session.token) {
+    if (name !== "login") { location.hash = "#/login"; return; }
+    return viewLogin();
+  }
+  if (name === "login") { location.hash = "#/"; return; }
+  if (!document.querySelector(".shell")) renderShell();
+
+  const route = ROUTES[name];
+  const main = document.getElementById("main");
+  document.querySelectorAll("[data-route]").forEach((a) => {
+    const active = a.dataset.route === name || (name === "process" && a.dataset.route === "processes")
+      || (name === "template" && a.dataset.route === "templates");
+    a.classList.toggle("is-active", active);
+    if (active) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+  });
+  const search = document.querySelector("#global-search input");
+  if (search && name !== "processes") search.value = "";
+
+  const token = ++renderToken;
+  if (!quiet) { window.scrollTo(0, 0); main.innerHTML = skeleton(); }
+  try {
+    if (!route) {
+      main.innerHTML = emptyState("Página no encontrada", "La ruta solicitada no existe.", `<a class="btn" href="#/">Ir al panel</a>`, "info");
+      return;
+    }
+    if (route.roles && !session.is(...route.roles)) {
+      main.innerHTML = emptyState("Acceso restringido", "Su rol no tiene permiso para ver esta sección.", `<a class="btn" href="#/">Ir al panel</a>`, "lock");
+      return;
+    }
+    document.title = `${route.title} · ProcesIA`;
+    const container = document.createElement("div");
+    container.className = "view";
+    await route.view(container, { params, parts, refresh: () => router({ quiet: true }) });
+    if (token !== renderToken) return;           // another navigation happened while loading
+    main.replaceChildren(container);
+  } catch (err) {
+    if (token !== renderToken || err.status === 401) return;
+    main.innerHTML = `<div class="card">${emptyState("No se pudo cargar la información", err.message,
+      `<button class="btn" id="retry">${icon("refresh", 16)}Reintentar</button>`, "alert")}</div>`;
+    document.getElementById("retry")?.addEventListener("click", () => router());
+  }
+  updateBadges();
+}
+
+window.addEventListener("hashchange", () => router());
+window.addEventListener("procesia:badges", () => updateBadges());
+router();
+setInterval(() => { if (session.token && document.visibilityState === "visible") updateBadges(); }, 60000);
