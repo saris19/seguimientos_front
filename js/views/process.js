@@ -92,3 +92,64 @@ function collectFields(form) {
   });
   return fields;
 }
+
+/* -------------------------------------------------------- AI panel */
+function documentAnalysis(docs) {
+  if (!docs?.length) return "";
+  return `<div class="ai-section"><h3>${icon("file", 15)}Análisis de documentos</h3>
+    ${docs.map((d) => {
+      const status = !d.valid_format ? ["err", "Formato inválido"] : !d.readable ? ["warn", "No legible"]
+        : d.keywords_missing.length || d.fields_missing.length ? ["warn", "Con observaciones"] : ["ok", "Verificado"];
+      return `<div class="doc-analysis">
+        <div class="doc-analysis__head"><strong>${esc(d.label)}</strong>${badge(status[1], status[0], true)}</div>
+        <div class="doc-analysis__meta">${esc(d.filename)}${d.pages ? ` · ${d.pages} pág.` : ""}${d.words != null ? ` · ${d.words} palabras` : ""}${d.relevance != null ? ` · relevancia ${Math.round(d.relevance * 100)}%` : ""}</div>
+        ${d.keywords_found.length || d.keywords_missing.length ? `<div class="doc-analysis__row"><span>Términos</span><div class="tags">
+          ${d.keywords_found.map((k) => `<span class="tag tag--ok">${icon("check", 11)}${esc(k)}</span>`).join("")}
+          ${d.keywords_missing.map((k) => `<span class="tag tag--err">${icon("x", 11)}${esc(k)}</span>`).join("")}</div></div>` : ""}
+        ${d.fields_matched.length || d.fields_missing.length ? `<div class="doc-analysis__row"><span>Datos del formulario</span><div class="tags">
+          ${d.fields_matched.map((k) => `<span class="tag tag--ok">${icon("check", 11)}${esc(k)}</span>`).join("")}
+          ${d.fields_missing.map((k) => `<span class="tag tag--err">${icon("x", 11)}${esc(k)}</span>`).join("")}</div></div>` : ""}
+      </div>`;
+    }).join("")}</div>`;
+}
+
+function aiPanel(v, history) {
+  if (!v) {
+    return `<section class="card ai-panel"><div class="card__head"><div><h2 class="card__title">${icon("sparkles", 16)} Supervisor de IA</h2></div></div>
+      ${emptyState("Fase sin validar", "Diligencie los requisitos y pulse «Validar con IA» para obtener el diagnóstico: cumplimiento, análisis de documentos, riesgo de retraso y recomendaciones.", "", "sparkles")}</section>`;
+  }
+  const level = v.risk_level;
+  const groups = ["error", "warning", "info"].map((sev) => [sev, v.findings.filter((f) => f.severity === sev)]).filter(([, list]) => list.length);
+  return `<section class="card ai-panel">
+    <div class="card__head"><div><h2 class="card__title">${icon("sparkles", 16)} Supervisor de IA</h2>
+      <div class="card__sub">${v.trigger === "gate" ? "Validación al solicitar el avance" : "Revisión preliminar"} · ${fmtDateTime(v.created_at)}${v.created_by ? ` · ${esc(v.created_by)}` : ""}</div></div></div>
+    <div class="card__body">
+      <div class="ai-verdict ai-verdict--${v.passed ? "ok" : "err"}">${icon(v.passed ? "check" : "lock", 18)}
+        <div><strong>${v.passed ? "La fase cumple y puede avanzar" : "La fase no puede avanzar todavía"}</strong><p>${esc(v.summary)}</p></div></div>
+      <div class="ai-gauges">
+        <div>${ring(v.score, { tone: v.score >= 70 ? "ok" : "err", label: "de 100" })}<small>Cumplimiento · mínimo 70 para avanzar</small></div>
+        <div>${ring(v.risk_probability * 100, { tone: TONE[level], label: "retraso", suffix: "%" })}<small>Riesgo de retraso ${esc(LABELS.risk[level].toLowerCase())}</small></div>
+      </div>
+      <div class="ai-section"><h3>${icon("target", 15)}Hallazgos <span class="muted">(${v.findings.length})</span></h3>
+        ${groups.length ? groups.map(([sev, list]) => list.map((f) => `
+          <div class="finding finding--${sev}"><span class="finding__icon">${icon(SEVERITY_ICON[sev], 13)}</span>
+            <div><span class="finding__cat">${esc(LABELS.findingCategory[f.category] || f.category)}</span>${esc(f.message)}</div></div>`).join("")).join("")
+          : `<p class="muted small">Sin hallazgos: todos los requisitos se cumplen.</p>`}
+      </div>
+      ${v.ai_review ? `<div class="ai-section ai-generative"><h3>${icon("sparkles", 15)}Análisis con IA generativa</h3>
+        <p>${esc(v.ai_review.analysis)}</p></div>` : ""}
+      ${documentAnalysis(v.documents)}
+      <div class="ai-section"><h3>${icon("sparkles", 15)}Recomendaciones</h3>
+        ${v.recommendations.map((r) => `<div class="reco reco--${r.priority}"><span class="reco__priority">${esc(LABELS.priority[r.priority] || r.priority)}</span><span>${esc(r.text)}${r.source === "llm" ? ' <span class="tag tag--ai">IA generativa</span>' : ""}</span></div>`).join("")}</div>
+      <div class="ai-section"><h3>${icon("trend", 15)}Factores de riesgo <span class="muted small">(modelo de aprendizaje automático)</span></h3>
+        ${v.risk_factors.length ? v.risk_factors.map((f) => `<div class="factor"><span>${esc(f.label)}</span>${progressBar(Math.min(f.impact / 3, 1), "warn")}</div>`).join("")
+          : `<p class="muted small">Ningún factor eleva significativamente el riesgo.</p>`}</div>
+      ${history.length > 1 ? `<div class="ai-section"><h3>${icon("clock", 15)}Historial de validaciones</h3>
+        <ol class="history">${history.slice(0, 6).map((h) => `<li>
+          <span class="history__dot history__dot--${h.passed ? "ok" : "err"}"></span>
+          <span class="history__score">${Math.round(h.score)}</span>
+          <span>${h.trigger === "gate" ? "Avance" : "Revisión"} · ${h.passed ? "validada" : "no validada"}</span>
+          <time>${fmtDateTime(h.created_at)}</time></li>`).join("")}</ol></div>` : ""}
+    </div>
+  </section>`;
+}
