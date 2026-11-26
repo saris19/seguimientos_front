@@ -596,3 +596,13 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .account-card { display: flex; gap: 14px; align-items: center; padding-bottom: 6px; }
 .account-card strong { display: block; }
 .pagination { display: flex; justify-content: center; align-items: center; gap: 14px; font-size: 13px; color: var(--text-2); }
+
+/* Notifications page */
+.notif-page li { display: flex; gap: 14px; padding: 16px 20px; border-top: 1px solid var(--border); }
+.notif-page li:first-child { border-top: 0; }
+.notif-page li.is-unread { background: var(--accent-soft); }
+.notif-page__body { flex: 1; min-width: 0; }
+.notif-page__head { display: flex; justify-content: space-between; gap: 12px; align-items: center; flex-wrap: wrap; }
+.notif-page p { color: var(--text-2); font-size: 13.5px; margin-top: 4px; }
+.notif-page__meta { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--text-3); margin-top: 8px; }
+.notif-page__meta a { font-weight: 600; display: inline-flex; align-items: center; gap: 2px; }
