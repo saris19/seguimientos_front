@@ -277,3 +277,73 @@ export function stackedBar(data) {
   </div>
   <ul class="legend legend--row">${data.map((d) => `<li><span class="legend__swatch" style="background:${d.color}"></span><span>${esc(d.label)}</span><strong>${d.value}</strong><span class="muted small">${Math.round((d.value / total) * 100)}%</span></li>`).join("")}</ul>`;
 }
+
+/* ----------------------------------------------------------------- toast */
+export function toast(message, tone = "info") {
+  const host = document.getElementById("toasts");
+  const el = document.createElement("div");
+  el.className = `toast toast--${tone}`;
+  el.setAttribute("role", tone === "err" ? "alert" : "status");
+  el.innerHTML = `${icon(tone === "ok" ? "check" : tone === "err" ? "alert" : "info", 16)}<span>${esc(message)}</span>`;
+  host.appendChild(el);
+  requestAnimationFrame(() => el.classList.add("is-visible"));
+  setTimeout(() => { el.classList.remove("is-visible"); setTimeout(() => el.remove(), 300); }, 4200);
+}
+
+/* ----------------------------------------------------------------- modal */
+export function openModal({ title, body, actions = "", size = "md" }) {
+  const host = document.getElementById("modal-root");
+  host.innerHTML = `
+    <div class="modal-backdrop" data-close></div>
+    <div class="modal modal--${size}" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <div class="modal__head"><h2 id="modal-title">${title}</h2>
+        <button class="icon-btn" data-close aria-label="Cerrar">${icon("x")}</button></div>
+      <div class="modal__body">${body}</div>
+      ${actions ? `<div class="modal__foot">${actions}</div>` : ""}
+    </div>`;
+  host.hidden = false;
+  const previous = document.activeElement;
+  const close = () => { host.hidden = true; host.innerHTML = ""; document.removeEventListener("keydown", onKey); previous?.focus?.(); };
+  const onKey = (e) => { if (e.key === "Escape") close(); };
+  document.addEventListener("keydown", onKey);
+  host.querySelectorAll("[data-close]").forEach((el) => el.addEventListener("click", close));
+  setTimeout(() => host.querySelector("input, select, textarea, button:not([data-close])")?.focus(), 30);
+  return { el: host.querySelector(".modal"), close };
+}
+
+export function confirmDialog({ title, message, confirmText = "Confirmar", tone = "danger" }) {
+  return new Promise((resolve) => {
+    const { el, close } = openModal({
+      title, size: "sm", body: `<p class="muted">${esc(message)}</p>`,
+      actions: `<button class="btn" data-close>Cancelar</button><button class="btn btn--${tone}" data-ok>${esc(confirmText)}</button>`,
+    });
+    let answered = false;
+    el.querySelector("[data-ok]").addEventListener("click", () => { answered = true; close(); resolve(true); });
+    el.querySelectorAll("[data-close]").forEach((b) => b.addEventListener("click", () => { if (!answered) resolve(false); }));
+    document.querySelector(".modal-backdrop")?.addEventListener("click", () => { if (!answered) resolve(false); });
+  });
+}
+
+/* ------------------------------------------------------- busy button */
+export async function busy(button, fn, text = "Procesando…") {
+  if (!button) return fn();
+  const original = button.innerHTML;
+  button.disabled = true;
+  button.classList.add("is-loading");
+  button.innerHTML = `<span class="spinner" aria-hidden="true"></span>${esc(button.dataset.loading || text)}`;
+  try { return await fn(); } finally {
+    if (button.isConnected) { button.disabled = false; button.classList.remove("is-loading"); button.innerHTML = original; }
+  }
+}
+
+/** Run an action and show any error as a toast. */
+export async function attempt(fn) {
+  try { return await fn(); } catch (err) { toast(err.message, "err"); return undefined; }
+}
+
+export const skeleton = () => `
+  <div class="skeleton-page" aria-busy="true" aria-label="Cargando">
+    <div class="sk sk--title"></div><div class="sk sk--text"></div>
+    <div class="sk-grid">${'<div class="sk sk--card"></div>'.repeat(4)}</div>
+    <div class="sk sk--block"></div>
+  </div>`;
