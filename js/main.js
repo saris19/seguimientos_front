@@ -99,3 +99,99 @@ async function viewLogin() {
     });
   });
 }
+
+/* ----------------------------------------------------------------- shell */
+const brandMark = () => `<span class="brand__mark" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h4l3 10 3-10h6"/><circle cx="4" cy="7" r="1.6" fill="currentColor"/><circle cx="20" cy="7" r="1.6" fill="currentColor"/></svg></span>`;
+
+function navItems() {
+  const items = [
+    { group: "Operación" },
+    { route: "dashboard", href: "#/", label: "Panel", icon: "dashboard" },
+    { route: "processes", href: "#/processes", label: "Procesos", icon: "folder" },
+    { route: "alerts", href: "#/alerts", label: "Alertas", icon: "alert", badge: "nav-alerts" },
+    { group: "Análisis" },
+    { route: "reports", href: "#/reports", label: "Reportes", icon: "report" },
+    { route: "ai", href: "#/ai", label: "Motor de IA", icon: "cpu" },
+    { group: "Configuración" },
+    { route: "templates", href: "#/templates", label: "Plantillas", icon: "layers" },
+  ];
+  if (session.is("admin", "reviewer")) items.push({ route: "audit", href: "#/audit", label: "Bitácora", icon: "shield" });
+  if (session.is("admin")) items.push({ route: "users", href: "#/users", label: "Usuarios", icon: "users" });
+  return items;
+}
+
+function renderShell() {
+  const user = session.user;
+  app.innerHTML = `
+    <div class="shell">
+      <aside class="sidebar" id="sidebar" aria-label="Navegación principal">
+        <a class="brand" href="#/">${brandMark()}<span>ProcesIA</span></a>
+        <nav class="sidenav">
+          ${navItems().map((i) => i.group ? `<div class="sidenav__group">${i.group}</div>` :
+            `<a href="${i.href}" data-route="${i.route}">${icon(i.icon)}<span>${i.label}</span>${i.badge ? `<span class="sidenav__badge" id="${i.badge}" hidden></span>` : ""}</a>`).join("")}
+        </nav>
+        <div class="sidebar__user">
+          ${avatar(user.full_name)}
+          <div class="sidebar__who"><strong>${esc(user.full_name)}</strong><small>${esc(LABELS.role[user.role])}</small></div>
+          <button class="icon-btn" id="btn-account" aria-label="Mi cuenta" title="Mi cuenta">${icon("key", 16)}</button>
+          <button class="icon-btn" id="btn-logout" aria-label="Cerrar sesión" title="Cerrar sesión">${icon("logout", 16)}</button>
+        </div>
+      </aside>
+      <div class="sidebar-backdrop" id="sidebar-backdrop"></div>
+      <div class="workspace-area">
+        <header class="topbar">
+          <button class="icon-btn topbar__menu" id="btn-menu" aria-label="Abrir menú" aria-controls="sidebar" aria-expanded="false">${icon("menu")}</button>
+          <form class="search" id="global-search" role="search">
+            ${icon("search", 16)}<input type="search" name="q" placeholder="Buscar procesos, responsables o áreas…" aria-label="Buscar procesos">
+          </form>
+          <div class="topbar__actions">
+            ${session.is("admin", "owner") ? `<a class="btn btn--primary btn--sm hide-xs" href="#/new">${icon("plus", 16)}Nuevo proceso</a>` : ""}
+            <button class="icon-btn" id="btn-theme" aria-label="Cambiar tema">${icon(currentTheme() === "dark" ? "sun" : "moon")}</button>
+            <div class="notif">
+              <button class="icon-btn" id="btn-notif" aria-label="Notificaciones" aria-expanded="false" aria-haspopup="true">${icon("bell")}<span class="notif__count" id="notif-count" hidden></span></button>
+              <div class="notif__panel" id="notif-panel" hidden></div>
+            </div>
+          </div>
+        </header>
+        <main id="main" class="main" tabindex="-1"></main>
+      </div>
+    </div>`;
+
+  const sidebar = document.getElementById("sidebar");
+  const toggleMenu = (open) => {
+    sidebar.classList.toggle("is-open", open);
+    document.getElementById("sidebar-backdrop").classList.toggle("is-open", open);
+    document.getElementById("btn-menu").setAttribute("aria-expanded", String(open));
+  };
+  document.getElementById("btn-menu").addEventListener("click", () => toggleMenu(!sidebar.classList.contains("is-open")));
+  document.getElementById("sidebar-backdrop").addEventListener("click", () => toggleMenu(false));
+  sidebar.addEventListener("click", (e) => { if (e.target.closest("a")) toggleMenu(false); });
+
+  document.getElementById("btn-logout").addEventListener("click", () => {
+    session.clear();
+    location.hash = "#/login";
+  });
+  document.getElementById("btn-account").addEventListener("click", accountDialog);
+  document.getElementById("btn-theme").addEventListener("click", (e) => {
+    applyTheme(currentTheme() === "dark" ? "light" : "dark");
+    e.currentTarget.innerHTML = icon(currentTheme() === "dark" ? "sun" : "moon");
+  });
+  document.getElementById("global-search").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const q = e.currentTarget.q.value.trim();
+    location.hash = q ? `#/processes?q=${encodeURIComponent(q)}` : "#/processes";
+  });
+
+  const notifBtn = document.getElementById("btn-notif");
+  const panel = document.getElementById("notif-panel");
+  notifBtn.addEventListener("click", async (e) => {
+    e.stopPropagation();
+    const open = panel.hidden;
+    panel.hidden = !open;
+    notifBtn.setAttribute("aria-expanded", String(open));
+    if (open) await renderNotifPanel();
+  });
+  document.addEventListener("click", (e) => {
+    if (!panel.hidden && !e.target.closest(".notif")) { panel.hidden = true; notifBtn.setAttribute("aria-expanded", "false"); }
+  });
+}
