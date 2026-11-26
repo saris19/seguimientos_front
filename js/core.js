@@ -184,3 +184,46 @@ const ICON_PATHS = {
 
 export const icon = (name, size = 18) =>
   `<svg class="icon" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON_PATHS[name] || ""}</svg>`;
+
+/* ------------------------------------------------------------ components */
+export const badge = (text, tone = "neutral", withDot = false) =>
+  `<span class="badge badge--${tone}">${withDot ? '<span class="badge__dot"></span>' : ""}${esc(text)}</span>`;
+
+export const statusBadge = (status, dict = LABELS.processStatus) => badge(dict[status] || status, TONE[status] || "neutral", true);
+
+export const riskBadge = (p) => p == null ? '<span class="muted">—</span>' : badge(fmtPct(p), TONE[riskLevel(p)]);
+
+export const progressBar = (ratio, tone = "accent", label = "") =>
+  `<div class="progress progress--${tone}" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(ratio * 100)}" ${label ? `aria-label="${esc(label)}"` : ""}><span style="width:${Math.min(100, Math.max(0, ratio * 100))}%"></span></div>`;
+
+export const pageHeader = (title, subtitle = "", actions = "", eyebrow = "") => `
+  <header class="page-header">
+    <div>
+      ${eyebrow ? `<div class="eyebrow">${eyebrow}</div>` : ""}
+      <h1>${title}</h1>
+      ${subtitle ? `<p class="page-header__sub">${subtitle}</p>` : ""}
+    </div>
+    ${actions ? `<div class="page-header__actions">${actions}</div>` : ""}
+  </header>`;
+
+export const kpiCard = (label, value, note = "", tone = "", iconName = "") => `
+  <div class="kpi ${tone ? `kpi--${tone}` : ""}">
+    <div class="kpi__top"><span class="kpi__label">${esc(label)}</span>${iconName ? `<span class="kpi__icon">${icon(iconName, 16)}</span>` : ""}</div>
+    <div class="kpi__value">${esc(value)}</div>
+    ${note ? `<div class="kpi__note">${esc(note)}</div>` : ""}
+  </div>`;
+
+export const card = (title, body, { actions = "", flush = false, id = "", sub = "" } = {}) => `
+  <section class="card" ${id ? `id="${id}"` : ""}>
+    ${title ? `<div class="card__head"><div><h2 class="card__title">${title}</h2>${sub ? `<div class="card__sub">${sub}</div>` : ""}</div>${actions ? `<div class="card__actions">${actions}</div>` : ""}</div>` : ""}
+    <div class="${flush ? "card__flush" : "card__body"}">${body}</div>
+  </section>`;
+
+export const emptyState = (title, text = "", action = "", iconName = "sparkles") => `
+  <div class="empty">
+    <div class="empty__icon">${icon(iconName, 22)}</div>
+    <h3>${esc(title)}</h3>${text ? `<p>${esc(text)}</p>` : ""}
+    ${action ? `<div class="empty__action">${action}</div>` : ""}
+  </div>`;
+
+export const avatar = (name, size = "md") => `<span class="avatar avatar--${size}" aria-hidden="true">${esc(initials(name))}</span>`;
