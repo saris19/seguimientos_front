@@ -227,3 +227,53 @@ export const emptyState = (title, text = "", action = "", iconName = "sparkles")
   </div>`;
 
 export const avatar = (name, size = "md") => `<span class="avatar avatar--${size}" aria-hidden="true">${esc(initials(name))}</span>`;
+
+/** SVG progress ring (0–100). */
+export function ring(value, { size = 112, stroke = 10, tone = "accent", label = "", suffix = "" } = {}) {
+  const r = (size - stroke) / 2;
+  const c = 2 * Math.PI * r;
+  const pct = value == null ? 0 : Math.max(0, Math.min(100, value));
+  return `<div class="ring ring--${tone}" style="width:${size}px;height:${size}px">
+    <svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" aria-hidden="true">
+      <circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke-width="${stroke}" class="ring__track"/>
+      <circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke-width="${stroke}" class="ring__value"
+        stroke-dasharray="${c}" stroke-dashoffset="${c * (1 - pct / 100)}"
+        transform="rotate(-90 ${size / 2} ${size / 2})"/>
+    </svg>
+    <div class="ring__center"><strong>${value == null ? "—" : Math.round(value)}${value == null ? "" : suffix}</strong>${label ? `<span>${esc(label)}</span>` : ""}</div>
+  </div>`;
+}
+
+/** SVG donut chart with legend. data: [{label, value, color}] */
+export function donut(data, { size = 150, stroke = 22, center = "", centerLabel = "" } = {}) {
+  const total = data.reduce((s, d) => s + d.value, 0);
+  const r = (size - stroke) / 2;
+  const c = 2 * Math.PI * r;
+  let offset = 0;
+  const arcs = total ? data.filter((d) => d.value > 0).map((d) => {
+    const len = (d.value / total) * c;
+    const gap = data.filter((x) => x.value > 0).length > 1 ? 2 : 0;
+    const arc = `<circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="${d.color}" stroke-width="${stroke}"
+      stroke-dasharray="${Math.max(len - gap, 0)} ${c}" stroke-dashoffset="${-offset}" transform="rotate(-90 ${size / 2} ${size / 2})"><title>${esc(d.label)}: ${d.value}</title></circle>`;
+    offset += len;
+    return arc;
+  }).join("") : "";
+  return `<div class="donut">
+    <div class="donut__chart" style="width:${size}px;height:${size}px">
+      <svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" role="img" aria-label="${esc(data.map((d) => `${d.label}: ${d.value}`).join(", "))}">
+        <circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke-width="${stroke}" class="ring__track"/>${arcs}
+      </svg>
+      <div class="donut__center"><strong>${esc(center || total)}</strong><span>${esc(centerLabel)}</span></div>
+    </div>
+    <ul class="legend">${data.map((d) => `<li><span class="legend__swatch" style="background:${d.color}"></span><span>${esc(d.label)}</span><strong>${d.value}</strong></li>`).join("")}</ul>
+  </div>`;
+}
+
+/** Horizontal stacked bar. data: [{label, value, color}] */
+export function stackedBar(data) {
+  const total = data.reduce((s, d) => s + d.value, 0) || 1;
+  return `<div class="stacked" role="img" aria-label="${esc(data.map((d) => `${d.label}: ${d.value}`).join(", "))}">
+    ${data.filter((d) => d.value).map((d) => `<span style="flex:${d.value};background:${d.color}" title="${esc(d.label)}: ${d.value}"></span>`).join("")}
+  </div>
+  <ul class="legend legend--row">${data.map((d) => `<li><span class="legend__swatch" style="background:${d.color}"></span><span>${esc(d.label)}</span><strong>${d.value}</strong><span class="muted small">${Math.round((d.value / total) * 100)}%</span></li>`).join("")}</ul>`;
+}
