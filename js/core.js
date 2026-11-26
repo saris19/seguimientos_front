@@ -53,3 +53,88 @@ export function timeAgo(iso) {
   if (diff < 86400 * 7) return `hace ${Math.floor(diff / 86400)} d`;
   return fmtDate(iso);
 }
+
+/* --------------------------------------------------------------- session */
+const TOKEN_KEY = "procesia.token";
+const USER_KEY = "procesia.user";
+
+function storage(op, key, value) {
+  try {
+    if (op === "get") return localStorage.getItem(key);
+    if (op === "set") localStorage.setItem(key, value);
+    if (op === "del") localStorage.removeItem(key);
+  } catch (_) { /* storage unavailable */ }
+  return null;
+}
+
+export const session = {
+  get token() { return storage("get", TOKEN_KEY); },
+  get user() { try { return JSON.parse(storage("get", USER_KEY) || "null"); } catch (_) { return null; } },
+  save(token, user) { storage("set", TOKEN_KEY, token); storage("set", USER_KEY, JSON.stringify(user)); },
+  setUser(user) { storage("set", USER_KEY, JSON.stringify(user)); },
+  clear() { storage("del", TOKEN_KEY); storage("del", USER_KEY); },
+  is(...roles) { return roles.includes(this.user?.role); },
+};
+
+/* ------------------------------------------------------------------- API */
+export class ApiError extends Error {
+  constructor(message, status) { super(message); this.status = status; }
+}
+
+const API_BASE = String(window.PROCESIA_CONFIG?.apiBaseUrl || "").replace(/\/+$/, "");
+
+async function request(path, options = {}) {
+  const opts = { ...options, headers: { ...(options.headers || {}) } };
+  if (opts.json !== undefined) {
+    opts.body = JSON.stringify(opts.json);
+    opts.headers["Content-Type"] = "application/json";
+    delete opts.json;
+  }
+  if (session.token) opts.headers.Authorization = `Bearer ${session.token}`;
+  const res = await fetch(`${API_BASE}${path}`, opts);
+  if (res.status === 401 && !path.startsWith("/api/auth/login")) {
+    session.clear();
+    if (!location.hash.startsWith("#/login")) location.hash = "#/login";
+  }
+  if (!res.ok) {
+    let detail = `Error ${res.status}`;
+    try {
+      const body = await res.json();
+      detail = typeof body.detail === "string" ? body.detail
+        : Array.isArray(body.detail) ? body.detail.map((d) => d.msg).join(" · ") : JSON.stringify(body.detail);
+    } catch (_) { /* no body */ }
+    throw new ApiError(detail, res.status);
+  }
+  return res;
+}
+
+export async function api(path, options = {}) {
+  const res = await request(path, options);
+  return res.status === 204 ? null : res.json();
+}
+
+/** Download a protected file (PDF, Excel, CSV) with the session token. */
+export async function downloadFile(path, fallbackName) {
+  const res = await request(path);
+  const blob = await res.blob();
+  const match = /filename="?([^"]+)"?/.exec(res.headers.get("Content-Disposition") || "");
+  const url = URL.createObjectURL(blob);
+  const a = Object.assign(document.createElement("a"), { href: url, download: match ? match[1] : fallbackName });
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
+/** Open a protected HTML page (printable report) in a new tab. */
+export async function openHtml(path) {
+  const win = window.open("", "_blank");
+  try {
+    const html = await (await request(path)).text();
+    const url = URL.createObjectURL(new Blob([html], { type: "text/html" }));
+    if (win) win.location = url; else location.href = url;
+  } catch (err) {
+    win?.close();
+    throw err;
+  }
+}
